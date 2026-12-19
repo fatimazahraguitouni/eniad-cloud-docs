@@ -2,3 +2,4 @@
 .aws-infos
 node_modules/
 *.log
+depot/
