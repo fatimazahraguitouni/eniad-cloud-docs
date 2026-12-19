@@ -1,0 +1,72 @@
+# 3 conteneurs sur la VM AWS EC2 : Nginx (ports 80/443 publics) -> App Node.js -> MySQL
+# Les fichiers ne sont PAS sur la VM : ils sont envoyes dans un bucket Amazon S3.
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_USER: ${DB_USER}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    command: ["--innodb-buffer-pool-size=64M", "--performance-schema=OFF"]   # adapte a une petite VM (1 Go)
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [backend]
+
+  app:
+    build: ./app
+    restart: unless-stopped
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      AWS_REGION: ${AWS_REGION:-eu-west-3}
+      S3_BUCKET: ${S3_BUCKET}
+      S3_PREFIX: ${S3_PREFIX:-documents}
+      MAX_FILE_MB: ${MAX_FILE_MB:-20}
+      ALLOWED_EMAIL_DOMAIN: ${ALLOWED_EMAIL_DOMAIN:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      SERVER_NAME: ${SERVER_NAME:-}        # nom de la VM affiche dans l'interface
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [backend]
+
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/snippets:/etc/nginx/snippets:ro
+      - letsencrypt:/etc/letsencrypt:ro
+      - certbot_www:/var/www/certbot:ro
+    depends_on: [app]
+    networks: [backend]
+
+  # Outil ponctuel (pas démarré par défaut) : obtient et renouvelle le certificat HTTPS Let's Encrypt
+  certbot:
+    image: certbot/certbot
+    profiles: ["outils"]
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - certbot_www:/var/www/certbot
+
+volumes:
+  db_data:
+  letsencrypt:
+  certbot_www:
+
+networks:
+  backend:

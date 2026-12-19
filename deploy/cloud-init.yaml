@@ -1,0 +1,13 @@
+#cloud-config
+# Execute automatiquement au premier demarrage de la VM EC2 (Ubuntu) : installe Docker + Compose
+hostname: vm-eniad-docs
+preserve_hostname: false
+package_update: true
+packages:
+  - ca-certificates
+  - curl
+  - git
+runcmd:
+  - curl -fsSL https://get.docker.com | sh
+  - usermod -aG docker ubuntu
+  - systemctl enable --now docker

@@ -1,0 +1,23 @@
+# Execution LOCALE sans compte AWS : l'emulateur Moto (compatible S3) remplace Amazon S3.
+# Utilisation :  docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+# Puis ouvrir http://localhost (le fichier .env doit exister : copy .env.example .env)
+# Attention : Moto garde les fichiers en memoire. S'il redemarre, les fichiers deposes sont perdus
+# (les comptes et la liste des documents restent dans MySQL). C'est un environnement de test.
+services:
+  s3local:
+    image: motoserver/moto:latest
+    restart: unless-stopped
+    networks: [backend]
+
+  app:
+    environment:
+      S3_BUCKET: cartable-local
+      S3_ENDPOINT: http://s3local:5000
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      DOWNLOAD_MODE: proxy
+    depends_on:
+      db:
+        condition: service_healthy
+      s3local:
+        condition: service_started

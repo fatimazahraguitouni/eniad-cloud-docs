@@ -1,0 +1,19 @@
+{
+  "Rules": [
+    {
+      "ID": "documents-non-consultes-vers-intelligent-tiering",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "documents/" },
+      "Transitions": [
+        { "Days": 0, "StorageClass": "INTELLIGENT_TIERING" }
+      ]
+    },
+    {
+      "ID": "sauvegardes-conservees-30-jours",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "sauvegardes/" },
+      "Expiration": { "Days": 30 },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
+    }
+  ]
+}
