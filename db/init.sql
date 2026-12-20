@@ -1,5 +1,5 @@
 -- Execute automatiquement au premier demarrage du conteneur MySQL
--- Les FICHIERS sont dans Amazon S3 ; la base ne garde que les comptes et les METADONNEES.
+-- Les FICHIERS sont dans Azure Blob Storage ; la base ne garde que les comptes et les METADONNEES.
 
 CREATE TABLE IF NOT EXISTS utilisateurs (
   id INT AUTO_INCREMENT PRIMARY KEY,
@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS documents (
   description TEXT,
   utilisateur_id INT NOT NULL,
   nom_fichier VARCHAR(255) NOT NULL,
-  cle_s3 VARCHAR(400) NOT NULL UNIQUE,
+  blob_nom VARCHAR(400) NOT NULL UNIQUE,
   type_mime VARCHAR(150),
   taille BIGINT NOT NULL,
   telechargements INT NOT NULL DEFAULT 0,

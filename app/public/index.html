@@ -340,8 +340,8 @@
     async function chargerEtat() {
       try {
         const h = await (await fetch('/api/health')).json();
-        const ok = h.database === 'up' && h.s3_storage === 'up';
-        $('etat').innerHTML = `<span class="point ${ok ? 'ok' : 'ko'}"></span>${ok ? 'Service en ligne' : 'Service perturbé'}, serveur ${esc(h.hostname)}, fichiers sur Amazon S3`;
+        const ok = h.database === 'up' && h.blob_storage === 'up';
+        $('etat').innerHTML = `<span class="point ${ok ? 'ok' : 'ko'}"></span>${ok ? 'Service en ligne' : 'Service perturbé'}, serveur ${esc(h.hostname)}, fichiers sur Azure`;
       } catch (e) { $('etat').innerHTML = '<span class="point ko"></span>Serveur injoignable'; }
     }
 

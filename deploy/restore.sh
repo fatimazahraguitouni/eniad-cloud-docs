@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Restaure la base MySQL depuis une sauvegarde stockee dans Amazon S3.
+# Restaure la base MySQL depuis une sauvegarde stockee dans Azure Blob Storage.
 #   sudo bash deploy/restore.sh            liste les sauvegardes puis restaure la plus recente
-#   sudo bash deploy/restore.sh <nom>      restaure une sauvegarde precise (ex. sauvegardes/mysql/clouddocs-2026-12-13T02-30-00.sql.gz)
+#   sudo bash deploy/restore.sh <nom>      restaure une sauvegarde precise (ex. mysql/clouddocs-2026-12-13T02-30-00.sql.gz)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

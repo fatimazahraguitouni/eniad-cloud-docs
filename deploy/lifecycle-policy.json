@@ -1,19 +1,37 @@
 {
-  "Rules": [
+  "rules": [
     {
-      "ID": "documents-non-consultes-vers-intelligent-tiering",
-      "Status": "Enabled",
-      "Filter": { "Prefix": "documents/" },
-      "Transitions": [
-        { "Days": 0, "StorageClass": "INTELLIGENT_TIERING" }
-      ]
+      "enabled": true,
+      "name": "documents-non-consultes-vers-cool",
+      "type": "Lifecycle",
+      "definition": {
+        "filters": {
+          "blobTypes": ["blockBlob"],
+          "prefixMatch": ["documents/"]
+        },
+        "actions": {
+          "baseBlob": {
+            "tierToCool": { "daysAfterLastAccessTimeGreaterThan": 30 },
+            "enableAutoTierToHotFromCool": true
+          }
+        }
+      }
     },
     {
-      "ID": "sauvegardes-conservees-30-jours",
-      "Status": "Enabled",
-      "Filter": { "Prefix": "sauvegardes/" },
-      "Expiration": { "Days": 30 },
-      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
+      "enabled": true,
+      "name": "sauvegardes-conservees-30-jours",
+      "type": "Lifecycle",
+      "definition": {
+        "filters": {
+          "blobTypes": ["blockBlob"],
+          "prefixMatch": ["sauvegardes/"]
+        },
+        "actions": {
+          "baseBlob": {
+            "delete": { "daysAfterModificationGreaterThan": 30 }
+          }
+        }
+      }
     }
   ]
 }

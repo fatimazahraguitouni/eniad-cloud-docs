@@ -2,9 +2,8 @@
 # Active le HTTPS avec un certificat Let's Encrypt gratuit. A lancer SUR LA VM, dans le dossier du projet,
 # une fois l'application en ligne en HTTP.
 #   Usage : sudo bash deploy/enable-https.sh <nom-de-domaine> <email>
-#   Exemple : sudo bash deploy/enable-https.sh cartable-13-38-10-25.sslip.io prenom.nom@exemple.ma
-# Le nom de domaine est affiché à la fin de deploy/create-vm.sh (nom sslip.io construit à partir de l'IP fixe).
-# Les noms *.amazonaws.com d'EC2 sont refusés par Let's Encrypt : d'où sslip.io (ou DuckDNS en secours).
+#   Exemple : sudo bash deploy/enable-https.sh cartable-ab12cd.francecentral.cloudapp.azure.com prenom.nom@exemple.ma
+# Le nom de domaine est affiché à la fin de deploy/create-vm.sh (nom DNS Azure de l'IP publique).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

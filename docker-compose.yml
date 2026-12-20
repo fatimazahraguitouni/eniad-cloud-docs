@@ -1,5 +1,5 @@
-# 3 conteneurs sur la VM AWS EC2 : Nginx (ports 80/443 publics) -> App Node.js -> MySQL
-# Les fichiers ne sont PAS sur la VM : ils sont envoyes dans un bucket Amazon S3.
+# 3 conteneurs sur la VM Azure : Nginx (port 80 public) -> App Node.js -> MySQL
+# Les fichiers ne sont PAS sur la VM : ils sont envoyes dans Azure Blob Storage.
 services:
   db:
     image: mysql:8.0
@@ -29,9 +29,8 @@ services:
       DB_NAME: ${DB_NAME}
       DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}
-      AWS_REGION: ${AWS_REGION:-eu-west-3}
-      S3_BUCKET: ${S3_BUCKET}
-      S3_PREFIX: ${S3_PREFIX:-documents}
+      AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING}
+      BLOB_CONTAINER: ${BLOB_CONTAINER:-documents}
       MAX_FILE_MB: ${MAX_FILE_MB:-20}
       ALLOWED_EMAIL_DOMAIN: ${ALLOWED_EMAIL_DOMAIN:-}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}

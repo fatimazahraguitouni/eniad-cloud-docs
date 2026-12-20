@@ -1,5 +1,5 @@
 // Cartable (ENIAD Cloud Docs) - Plateforme de partage de documents de cours
-// Node.js / Express + MySQL (comptes, metadonnees) + Amazon S3 (fichiers)
+// Node.js / Express + MySQL (comptes, metadonnees) + Azure Blob Storage (fichiers)
 const express = require('express');
 const multer = require('multer');
 const mysql = require('mysql2/promise');
@@ -7,14 +7,11 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
-const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadBucketCommand, CreateBucketCommand } = require('@aws-sdk/client-s3');
-const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
+const { BlobServiceClient, BlobSASPermissions } = require('@azure/storage-blob');
 
 const PORT = process.env.PORT || 3000;
 const MAX_MB = Number(process.env.MAX_FILE_MB || 20);
-const BUCKET = process.env.S3_BUCKET;
-// Dossier (prefixe) des documents dans le bucket ; les sauvegardes vont dans "sauvegardes/"
-const PREFIXE = (process.env.S3_PREFIX || 'documents').replace(/\/+$/, '');
+const CONTAINER = process.env.BLOB_CONTAINER || 'documents';
 const ALLOWED_EXT = ['.pdf', '.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsx', '.txt', '.zip', '.png', '.jpg', '.jpeg'];
 // Domaine email autorise a l'inscription (ex. ump.ac.ma). Vide = tous les emails.
 const EMAIL_DOMAIN = (process.env.ALLOWED_EMAIL_DOMAIN || '').trim().toLowerCase();
@@ -23,18 +20,14 @@ const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').split(',').map((e) => e.tr
 const SESSION_DAYS = 7;
 const COOKIE = 'cartable_session';
 
-if (!BUCKET) {
-  console.error('Variable S3_BUCKET manquante (voir .env.example)');
+if (!process.env.AZURE_STORAGE_CONNECTION_STRING) {
+  console.error('Variable AZURE_STORAGE_CONNECTION_STRING manquante (voir .env.example)');
   process.exit(1);
 }
 
-// ---------- Amazon S3 ----------
-// Sur EC2, aucune cle d'acces : le SDK recupere des identifiants temporaires via le role IAM de la VM.
-// En local, S3_ENDPOINT pointe vers MinIO (emulateur S3) avec des cles de test.
-const s3 = new S3Client({
-  region: process.env.AWS_REGION || 'eu-west-3',
-  ...(process.env.S3_ENDPOINT ? { endpoint: process.env.S3_ENDPOINT, forcePathStyle: true } : {}),
-});
+// ---------- Azure Blob Storage ----------
+const blobService = BlobServiceClient.fromConnectionString(process.env.AZURE_STORAGE_CONNECTION_STRING);
+const container = blobService.getContainerClient(CONTAINER);
 
 // ---------- MySQL ----------
 const dbConfig = {
@@ -120,7 +113,7 @@ function noterEchec(ip) {
   echecs.set(ip, e);
 }
 
-// ---------- Upload (en memoire puis envoi vers S3) ----------
+// ---------- Upload (en memoire puis envoi vers Blob) ----------
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_MB * 1024 * 1024 },
@@ -141,7 +134,7 @@ app.use(chargerUtilisateur);
 app.get('/api/health', async (req, res) => {
   const out = { status: 'ok', hostname: process.env.SERVER_NAME || os.hostname(), platform: `${os.type()} ${os.release()}`, uptime_s: Math.round(process.uptime()) };
   try { await pool.query('SELECT 1'); out.database = 'up'; } catch (_) { out.database = 'down'; }
-  try { await s3.send(new HeadBucketCommand({ Bucket: BUCKET })); out.s3_storage = 'up'; out.bucket = BUCKET; out.dossier = PREFIXE + '/'; } catch (_) { out.s3_storage = 'down'; }
+  try { await container.getProperties(); out.blob_storage = 'up'; out.storage_account = blobService.accountName; out.container = CONTAINER; } catch (_) { out.blob_storage = 'down'; }
   res.json(out);
 });
 
@@ -236,51 +229,50 @@ app.post('/api/documents', exigerConnexion, (req, res) => {
     if (!titre || !titre.trim()) return res.status(400).json({ error: 'Donnez un titre au document.' });
     if (!module || !module.trim()) return res.status(400).json({ error: 'Indiquez le module du document.' });
 
-    // Cle unique dans le bucket : documents/<module>/<uuid>-<nom-nettoye>
+    // Nom unique dans le conteneur : <module>/<uuid>-<nom-nettoye>
     const original = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
     const safe = original.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_');
     const safeModule = module.trim().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9_-]/g, '_') || 'divers';
-    const cleS3 = `${PREFIXE}/${safeModule}/${crypto.randomUUID()}-${safe}`;
+    const blobName = `${safeModule}/${crypto.randomUUID()}-${safe}`;
 
     try {
-      await s3.send(new PutObjectCommand({
-        Bucket: BUCKET,
-        Key: cleS3,
-        Body: req.file.buffer,
-        ContentType: req.file.mimetype || 'application/octet-stream',
-        Metadata: { module: safeModule, utilisateur: String(req.user.id) },
-      }));
+      const blockBlob = container.getBlockBlobClient(blobName);
+      await blockBlob.uploadData(req.file.buffer, {
+        blobHTTPHeaders: { blobContentType: req.file.mimetype || 'application/octet-stream' },
+        metadata: { module: safeModule, utilisateur: String(req.user.id) },
+      });
       const [r] = await pool.query(
-        'INSERT INTO documents (titre, module, description, utilisateur_id, nom_fichier, cle_s3, type_mime, taille) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [titre.trim(), module.trim(), (description || '').trim() || null, req.user.id, original, cleS3, req.file.mimetype, req.file.size]
+        'INSERT INTO documents (titre, module, description, utilisateur_id, nom_fichier, blob_nom, type_mime, taille) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [titre.trim(), module.trim(), (description || '').trim() || null, req.user.id, original, blobName, req.file.mimetype, req.file.size]
       );
       res.status(201).json({ id: r.insertId, titre: titre.trim(), module: module.trim(), nom_fichier: original, taille: req.file.size });
     } catch (e) {
       console.error(e);
-      res.status(500).json({ error: 'Le dépôt dans Amazon S3 a échoué : ' + e.message });
+      res.status(500).json({ error: 'Le dépôt dans le stockage Azure a échoué : ' + e.message });
     }
   });
 });
 
-// Telechargement : URL pre-signee S3 temporaire (lecture seule, 10 min). Le bucket reste prive.
-// En local (emulateur MinIO), DOWNLOAD_MODE=proxy fait passer le fichier par le serveur.
+// Telechargement : lien SAS temporaire (lecture seule, 10 min). Le conteneur reste prive.
+// En local (emulateur Azurite), DOWNLOAD_MODE=proxy fait passer le fichier par le serveur.
 app.get('/api/documents/:id/download', exigerConnexion, async (req, res) => {
   try {
     const [[doc]] = await pool.query('SELECT * FROM documents WHERE id = ?', [req.params.id]);
     if (!doc) return res.status(404).json({ error: 'Ce document n\'existe plus.' });
+    const blob = container.getBlobClient(doc.blob_nom);
     await pool.query('UPDATE documents SET telechargements = telechargements + 1 WHERE id = ?', [doc.id]);
     const disposition = `attachment; filename*=UTF-8''${encodeURIComponent(doc.nom_fichier)}`;
     if (process.env.DOWNLOAD_MODE === 'proxy') {
-      const dl = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: doc.cle_s3 }));
+      const dl = await blob.download();
       res.setHeader('Content-Type', doc.type_mime || 'application/octet-stream');
       res.setHeader('Content-Disposition', disposition);
-      return dl.Body.pipe(res);
+      return dl.readableStreamBody.pipe(res);
     }
-    const url = await getSignedUrl(
-      s3,
-      new GetObjectCommand({ Bucket: BUCKET, Key: doc.cle_s3, ResponseContentDisposition: disposition }),
-      { expiresIn: 10 * 60 }
-    );
+    const url = await blob.generateSasUrl({
+      permissions: BlobSASPermissions.parse('r'),
+      expiresOn: new Date(Date.now() + 10 * 60 * 1000),
+      contentDisposition: disposition,
+    });
     res.redirect(302, url);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -288,10 +280,10 @@ app.get('/api/documents/:id/download', exigerConnexion, async (req, res) => {
 // Suppression : seulement l'auteur du document ou un administrateur
 app.delete('/api/documents/:id', exigerConnexion, async (req, res) => {
   try {
-    const [[doc]] = await pool.query('SELECT id, cle_s3, utilisateur_id FROM documents WHERE id = ?', [req.params.id]);
+    const [[doc]] = await pool.query('SELECT id, blob_nom, utilisateur_id FROM documents WHERE id = ?', [req.params.id]);
     if (!doc) return res.status(404).json({ error: 'Ce document n\'existe plus.' });
     if (!peutSupprimer(req.user, doc)) return res.status(403).json({ error: 'Seul l\'auteur du document peut le supprimer.' });
-    await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: doc.cle_s3 }));
+    await container.getBlobClient(doc.blob_nom).deleteIfExists();
     await pool.query('DELETE FROM documents WHERE id = ?', [doc.id]);
     res.status(204).end();
   } catch (err) { res.status(500).json({ error: err.message }); }
@@ -303,12 +295,8 @@ setInterval(() => pool && pool.query('DELETE FROM sessions WHERE expire_le < NOW
 (async () => {
   try {
     await connectWithRetry();
-    if (process.env.S3_ENDPOINT) {
-      // En local (emulateur S3) : cree le bucket de test s'il n'existe pas encore
-      await s3.send(new HeadBucketCommand({ Bucket: BUCKET })).catch(() => s3.send(new CreateBucketCommand({ Bucket: BUCKET })));
-    }
-    await s3.send(new HeadBucketCommand({ Bucket: BUCKET })); // sur AWS, le bucket est cree par deploy/create-storage.sh
-    console.log(`Bucket S3 "${BUCKET}" accessible (dossier ${PREFIXE}/)`);
+    await container.createIfNotExists(); // prive par defaut (pas d'acces public)
+    console.log(`Conteneur Blob "${CONTAINER}" pret sur le compte ${blobService.accountName}`);
     app.listen(PORT, () => console.log(`Cartable demarre sur le port ${PORT}`));
   } catch (err) {
     console.error(err.message);

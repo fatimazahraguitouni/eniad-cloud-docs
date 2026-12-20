@@ -1,23 +1,17 @@
-# Execution LOCALE sans compte AWS : l'emulateur Moto (compatible S3) remplace Amazon S3.
+# Execution LOCALE sans compte Azure : l'emulateur officiel Azurite remplace Azure Blob Storage.
 # Utilisation :  docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
-# Puis ouvrir http://localhost (le fichier .env doit exister : copy .env.example .env)
-# Attention : Moto garde les fichiers en memoire. S'il redemarre, les fichiers deposes sont perdus
-# (les comptes et la liste des documents restent dans MySQL). C'est un environnement de test.
 services:
-  s3local:
-    image: motoserver/moto:latest
-    restart: unless-stopped
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite
+    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--skipApiVersionCheck", "--loose"]
     networks: [backend]
 
   app:
     environment:
-      S3_BUCKET: cartable-local
-      S3_ENDPOINT: http://s3local:5000
-      AWS_ACCESS_KEY_ID: test
-      AWS_SECRET_ACCESS_KEY: test
+      AZURE_STORAGE_CONNECTION_STRING: "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;"
       DOWNLOAD_MODE: proxy
     depends_on:
       db:
         condition: service_healthy
-      s3local:
+      azurite:
         condition: service_started

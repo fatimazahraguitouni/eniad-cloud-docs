@@ -1,7 +1,5 @@
 #cloud-config
-# Execute automatiquement au premier demarrage de la VM EC2 (Ubuntu) : installe Docker + Compose
-hostname: vm-eniad-docs
-preserve_hostname: false
+# Execute automatiquement au premier demarrage de la VM Azure : installe Docker + Compose
 package_update: true
 packages:
   - ca-certificates
@@ -9,5 +7,5 @@ packages:
   - git
 runcmd:
   - curl -fsSL https://get.docker.com | sh
-  - usermod -aG docker ubuntu
+  - usermod -aG docker azureuser
   - systemctl enable --now docker
